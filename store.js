@@ -133,6 +133,16 @@ class DemoStore {
   reset(){this.put(demoData())}
 }
 
+// 与本机开通工具一致。这里只转换登录名，不在公开网页保存名单、密码或判断权限。
+async function loginAddress(username){
+  const name=username.trim().normalize('NFKC');
+  if(!name)throw Error('请输入办事处全名或管理员用户名。');
+  if(name.includes('@'))return name; // 已有历史测试账号
+  const bytes=new TextEncoder().encode('regional-support-v1:'+name);
+  const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+  return Array.from(hash.slice(0,20),b=>b.toString(16).padStart(2,'0')).join('')+'@example.com';
+}
+
 // Supabase 仅在已配置的 HTTPS 站点加载。身份、权限、编号、锁定均由服务端校验。
 class CloudStore {
   async init(){
@@ -153,7 +163,8 @@ class CloudStore {
     const {data}=await this.client.auth.getSession();
     return !!data.session;
   }
-  async login(email,password){
+  async login(username,password){
+    const email=await loginAddress(username);
     const {error}=await this.client.auth.signInWithPassword({email,password});
     if(error)throw Error('登录失败，请核对账号、密码和网络。');
   }

@@ -70,17 +70,19 @@ function login(){
   $('#mode').textContent='在线版';
   $('#app').innerHTML=`<form id="login" class="panel login"><small>账号登录</small><h1>跨区域交付人力支持</h1>
     <p>仅限模拟测试。请使用测试账号，勿输入工作密码、真实资料或签名。</p>
-    <label>邮箱<input type="email" name="email" required autocomplete="username"></label>
+    <label>用户名<input type="text" name="username" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="办事处全名或管理员用户名"></label>
+    <small>请使用办事处完整名称。原联测账号仍可使用邮箱登录。</small>
     <label>密码<input type="password" name="password" required autocomplete="current-password"></label>
     <button class="primary">登录</button></form>`;
 }
 async function refresh(quiet=false){
   const token=++revision;
   const current=draft;
+  const priorRole=store.user?.role;
   const updated=await store.load(records);
   if(token!==revision||dirty||draft!==current||!$('#overlay').hidden||
      (quiet&&document.activeElement?.matches('input,select,textarea')))return;
-  const changed=settings?.version!==updated.settings.version||records.length!==updated.records.length||
+  const changed=priorRole!==store.user.role||settings?.version!==updated.settings.version||records.length!==updated.records.length||
     updated.records.some((r,i)=>records[i]?.id!==r.id||records[i]?.version!==r.version);
   records=updated.records;settings=updated.settings;active=true;
   feedback('');
@@ -88,6 +90,7 @@ async function refresh(quiet=false){
     const latest=findRow(current.id);
     if(!latest){draft=null;view='list';render();toast('该记录已删除或无权访问，已返回台账');return}
     if(latest.version!==current.version){draft=clone(latest);render();toast('已读取其他人的最新修改')}
+    else if(priorRole!==store.user.role)render();
     return;
   }
   if(!quiet||changed)render();
@@ -109,8 +112,9 @@ async function poll(){
   finally{refreshing=false}
 }
 function ledger(){
+  const canCreate=admin()||settings.offices.includes(store.user.office);
   return `<div class="row pagehead"><div><small>${demo?'模拟数据 · 仅在本浏览器保存，请勿填入真实信息':esc(store.user.office)+' · 每 15 秒检查更新'}</small><h1>支持台账</h1></div>
-    ${btn('new',icon('plus')+'提出需求','primary')}</div>
+    ${canCreate?btn('new',icon('plus')+'提出需求','primary'):'<small>历史联测账号，仅可处理原办事处记录</small>'}</div>
     <div class="stats">${[
       ['全部记录',records.length,''],['待确认',records.filter(r=>!r.period&&!ready(r)).length,'pending'],
       ['可结算',records.filter(r=>!r.period&&ready(r)).length,'ready'],['已结算',records.filter(r=>r.period).length,'closed']
@@ -176,6 +180,7 @@ async function removeRecord(){
   feedback('');render();toast(`已删除记录 ${r.no}`);
 }
 function createForm(){
+  if(!admin()&&!settings.offices.includes(store.user.office))throw Error('请使用已开通的办事处账号提出需求。');
   const offices=settings.offices, own=admin()?offices:[store.user.office];
   modal('提出支持需求',`<form id="create">
     <label>项目名称<input name="project" maxlength="150" required placeholder="请输入项目名称"></label>
@@ -391,7 +396,7 @@ function preferences(){
     <section class="panel"><div class="row"><h2>${demo?'本机演示':esc(u.display_name)}</h2>
       ${demo?btn('reset','重置模拟数据'):btn('logout','退出登录')}</div>
       <p>${demo?'本机数据与其他手机不互通，清理浏览器数据会丢失演示记录。请勿录入真实个人信息或签名。':
-        esc(u.office)+' · '+({admin:'管理员',lead:'办事处负责人',editor:'填报人'})[u.role]+' · 登录有效期内自动保存到本项目数据库。'}</p></section>
+        esc(u.office)+' · '+({admin:'超级管理员',lead:'办事处负责人',editor:'填报人'})[u.role]+' · 登录有效期内自动保存到本项目数据库。'}</p></section>
     <form id="settingsForm" class="panel"><h2>基本设置</h2>
       <fieldset ${admin()?'':'disabled'}><div class="grid">
         <label>打印抬头<input name="org" maxlength="100" value="${esc(settings.orgName)}"></label>
@@ -535,7 +540,7 @@ async function action(key){
 async function submitForm(form){
   const input=Object.fromEntries(new FormData(form));
   if(form.id==='login'){
-    await store.login(input.email.trim(),input.password);form.reset();
+    await store.login(input.username,input.password);form.reset();
     try{await refresh()}catch(e){await store.logout();throw e}
   }else if(form.id==='create'){
     const b={...emptyBody(),...input,reqCount:Number(input.reqCount),project:input.project.trim()};
