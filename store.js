@@ -94,7 +94,8 @@ class DemoStore {
         body:clone(data),sigs:{},period:'',log:[],created_at:now()};
       db.records.unshift(row);
     } else {
-      if(!row || row.version!==r.version) throw Error('VERSION_CONFLICT');
+      if(!row) throw Error('记录不可用');
+      if(row.version!==r.version) throw Error('VERSION_CONFLICT');
       if(row.period) throw Error('记录已结算');
       if(op==='edit') row.body=clone(data);
       if(op==='sign') {
@@ -102,8 +103,11 @@ class DemoStore {
         row.sigs[data.slot]=signatureSnapshot(row,data.slot,data.name,data.img);
       }
       if(op==='delete') {
-        if(Object.keys(row.sigs).length) throw Error('已有签字，不能删除');
+        if(this.user.role!=='admin') throw Error('仅管理员可删除记录');
         db.records=db.records.filter(a=>a!==row);
+        // 保留 lastNo，不回收单号，也不把删除记成新建。
+        this.put(db);
+        return {id:row.id};
       }
     }
     row.version++; row.updated_at=now();

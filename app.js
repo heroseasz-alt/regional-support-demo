@@ -11,6 +11,7 @@ const icons={
   settings:'M4 6h7 M15 6h5 M4 12h2 M10 12h10 M4 18h10 M18 18h2 M11 4v4h4V4z M6 10v4h4v-4z M14 16v4h4v-4z',
   plus:'M12 5v14 M5 12h14', back:'M14 5l-7 7 7 7', right:'M9 5l7 7-7 7',
   refresh:'M20 10a8 8 0 1 0-1 7 M20 4v6h-6',
+  trash:'M4 6h16 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',
   export:'M12 3v12 M7 10l5 5 5-5 M4 15v5h16v-5',
   sign:'M4 20l4-1L21 6l-3-3L5 16z M14 7l3 3 M13 20h8',
   search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0 M15 15l6 6',
@@ -36,6 +37,9 @@ function toast(msg){
 let records=[],settings,view='list',draft=null,month=today().slice(0,7),period=half(today());
 let filter={q:'',office:'',state:''},editVersion=0,dirty=false,saving=null,saveTimer,conflict=false;
 let active=false,working=false,refreshing=false,revision=0,ink=false,signSlot='';
+let deleteTarget=null;
+const lockedHint='已结算，需由管理员在「半年结算」撤销本期结算后才能删除。';
+const stale=e=>e.message.includes('VERSION_CONFLICT')||e.message.includes('记录不可用');
 function modal(title,html){
   $('#dialog').innerHTML=`<div class="row"><h2 id="dialogTitle">${esc(title)}</h2>${btn('cancel',icon('close')+'<span class="sr">关闭</span>','ghost')}</div>${html}`;
   $('#overlay').hidden=false;document.body.classList.add('modal');
@@ -43,8 +47,11 @@ function modal(title,html){
 }
 function dismiss(){
   $('#overlay').hidden=true;$('#dialog').innerHTML='';document.body.classList.remove('modal');signSlot='';
+  deleteTarget=null;
 }
 function message(e){
+  if(e.message.includes('记录不可用'))return '记录已被删除或无权访问，请刷新台账。';
+  if(e.message.includes('仅管理员可删除未签记录'))return '云端尚未升级，已签记录未删除。请联系管理员。';
   if(e.message.includes('VERSION_CONFLICT'))return '记录已有更新，请刷新后核对。';
   if(e.name==='QuotaExceededError')return '本机存储空间不足，请先导出备份。';
   return e.message||'操作失败，请检查网络。';
@@ -79,7 +86,7 @@ async function refresh(quiet=false){
   feedback('');
   if(current){
     const latest=findRow(current.id);
-    if(!latest){draft=null;view='list';render();toast('该记录已不可用');return}
+    if(!latest){draft=null;view='list';render();toast('该记录已删除或无权访问，已返回台账');return}
     if(latest.version!==current.version){draft=clone(latest);render();toast('已读取其他人的最新修改')}
     return;
   }
@@ -127,11 +134,46 @@ function filtered(){
 function results(){
   const rows=filtered();
   if(!rows.length)return '<p class="empty">暂无符合条件的记录</p>';
-  return `<div class="line headings"><span>项目 / 编号</span><span>支持方 → 被支持方</span><span>人员 / 人天</span><span>签字</span><span>状态</span><span></span></div>`+
-    rows.map(r=>`<button class="line item" data-action="open:${esc(r.id)}">
+  return `<div class="ledgerRow headings"><div class="line"><span>项目 / 编号</span><span>支持方 → 被支持方</span><span>人员 / 人天</span><span>签字</span><span>状态</span><span></span></div>${admin()?'<span class="rowAction">操作</span>':''}</div>`+
+    rows.map(r=>`<div class="ledgerRow"><button type="button" class="line item" data-action="open:${esc(r.id)}">
       <span class="project">${esc(r.body.project)}<small>${esc(r.no)}</small></span>
       <span class="pair">${esc(r.body.supportOffice)} <em>→</em> ${esc(r.body.supportedOffice)}</span>
-      <span class="people">${r.body.persons.filter(p=>p.name).length} 人 · ${total(r)} 人天</span>${signs(r)}${badge(r)}${icon('right')}</button>`).join('');
+      <span class="people">${r.body.persons.filter(p=>p.name).length} 人 · ${total(r)} 人天</span>${signs(r)}${badge(r)}${icon('right')}</button>
+      ${admin()?`<div class="rowAction">${deleteButton(r)}</div>`:''}</div>`).join('');
+}
+function deleteButton(r){
+  if(!admin())return '';
+  if(r.period)return btn('locked','已锁定','locked');
+  return btn('delete:'+r.id,icon('trash')+'删除<span class="sr">记录 '+esc(r.no)+'</span>','danger');
+}
+function reviewDelete(final){
+  const r=deleteTarget;
+  if(!r||!admin()||r.period)throw Error('当前记录不可删除');
+  const cancel=btn('cancel','取消','outline');
+  modal(final?'最后确认：永久删除整条记录？':'删除前请核对',`
+    <section class="deleteInfo"><small>${esc(r.no)} · 已签 ${slotCount(r)}/4</small>
+      <b>${esc(r.body.project)}</b></section>
+    <p>将删除整条台账、全部签字及操作日志，${demo?'本机':'所有相关办事处'}均无法在网页中恢复。建议先单条备份。</p>
+    <div class="actions deleteActions">${final?btn('confirmDelete','永久删除','destroy')+cancel:
+      btn('backupDelete',icon('export')+'单条备份')+cancel+btn('reviewDelete','继续删除','danger')}</div>`);
+  $('#dialog .deleteActions [data-action="cancel"]').focus({preventScroll:true});
+}
+async function removeRecord(){
+  // 固定用户核对过的版本。对方已编辑、结算或删除时不得改用新版本重试。
+  const r=deleteTarget;
+  if(!admin()||!r||r.period||!$('#dialog [data-action="confirmDelete"]'))return;
+  try{
+    await store.change('delete',r);
+  }catch(e){
+    dismiss();
+    if(!draft&&stale(e))await refresh();
+    throw e;
+  }
+  dismiss();
+  records=records.filter(x=>x.id!==r.id);
+  draft=null;view='list';dirty=conflict=false;
+  $('#print').replaceChildren();
+  feedback('');render();toast(`已删除记录 ${r.no}`);
 }
 function createForm(){
   const offices=settings.offices, own=admin()?offices:[store.user.office];
@@ -188,7 +230,7 @@ function detail(){
     <section class="panel summary"><div class="row"><small>${esc(r.no)}</small><div id="state">${badge(r)}</div></div>
       <h1 id="project">${esc(b.project)}</h1><p>${esc(b.supportOffice)} → ${esc(b.supportedOffice)}</p>
       <div class="row">${signs(r)}<b id="cost"></b></div></section>
-    ${r.period?`<p class="info">本条记录已纳入 ${esc(r.period)} 结算，当前只读。</p>`:''}
+    ${r.period?`<p class="info">本条记录已纳入 ${esc(r.period)} 结算，当前只读。${lockedHint}</p>`:''}
     <fieldset ${r.period?'disabled':''}>
     <section class="panel"><h2><em>01</em> 提出需求</h2><div class="grid">
       ${field('项目名称','project')}${field('需求人数','reqCount','number')}${field('需求开始','reqStart','date')}${field('预计结束','reqEnd','date')}
@@ -202,7 +244,7 @@ function detail(){
     <section class="panel"><h2><em>05</em> 结算确认</h2><p id="postHint"></p>${signCards('post')}</section></fieldset>
     <section class="panel"><h2>记录与附件</h2><div class="actions">
       ${btn('backup',icon('export')+'单条备份')}${btn('print:pre','事前确认单 / PDF')}${btn('print:post','结算确认单 / PDF')}
-      ${admin()&&!r.period&&!slotCount(r)?btn('delete','删除未签记录','danger'):''}</div>
+      ${deleteButton(r)}</div>
       <details><summary>操作日志</summary>${r.log.slice().reverse().map(x=>`<p>${esc(timeText(x.time))}　${esc(x.text)} ${titles[x.slot]||''}</p>`).join('')}</details>
     </section>`;
 }
@@ -227,7 +269,7 @@ function updateStatus(){
     if(el)el.disabled=conflict||!canSign(draft,k);
   }
   $('#conflict').hidden=!conflict;
-  if(conflict)$('#conflict').innerHTML=`<p>其他人已更新这条记录，未覆盖对方的内容。请先备份本地草稿，再读取最新版本并核对。</p>
+  if(conflict)$('#conflict').innerHTML=`<p>记录已更新、删除或不再可见。请先备份本地草稿，再读取最新版本。若记录已删除，将返回台账。</p>
     ${btn('backup','备份本地草稿')} ${btn('reload','读取最新版本','primary')}`;
 }
 function changed(){
@@ -256,7 +298,7 @@ function flush(){
   if(saving)return saving;
   if(!dirty)return Promise.resolve();
   saving=savePending().catch(e=>{
-    conflict=e.message.includes('VERSION_CONFLICT');
+    conflict=stale(e);
     throw e;
   }).finally(()=>{saving=null;updateStatus()});
   updateStatus();
@@ -423,7 +465,7 @@ async function action(key){
       const db=await store.load();
       records=db.records;settings=db.settings;
       if(findRow(id))openRow(id);
-      else{draft=null;dirty=conflict=false;view='list';render();toast('该记录已不可用')}
+      else{draft=null;dirty=conflict=false;view='list';render();toast('该记录已删除或无权访问，已返回台账')}
       feedback('');break;
     }
     case 'add':
@@ -437,10 +479,20 @@ async function action(key){
       b.persons.splice(Number(arg),1);b.reqCount=b.persons.length;
       render();changed();break;
     }
-    case 'delete':
-      if(!admin()||draft.period||slotCount(draft)||!confirm('确认删除本条未签字记录？'))return;
-      await flush();await store.change('delete',draft);
-      records=records.filter(r=>r.id!==draft.id);draft=null;view='list';render();break;
+    case 'locked':toast(lockedHint);break;
+    case 'delete':{
+      if(!admin()||(draft&&draft.id!==arg))throw Error('仅管理员可删除当前记录');
+      if(conflict)throw Error('VERSION_CONFLICT');
+      await flush();
+      const row=draft||findRow(arg);
+      if(!row)throw Error('记录不可用');
+      if(row.period)throw Error(lockedHint);
+      deleteTarget=row;
+      reviewDelete(false);break;
+    }
+    case 'backupDelete':if(deleteTarget)backup(deleteTarget);break;
+    case 'reviewDelete':reviewDelete(true);break;
+    case 'confirmDelete':await removeRecord();break;
     case 'sign':await flush();showSign(arg);break;
     case 'clear':$('#pad').getContext('2d').clearRect(0,0,900,360);ink=false;break;
     case 'confirmSign':{
@@ -507,7 +559,7 @@ async function run(fn){
   $('#app').inert=true;
   try{await fn()}
   catch(e){
-    if(draft&&e.message.includes('VERSION_CONFLICT')){
+    if(draft&&stale(e)){
       conflict=true;dismiss();updateStatus();window.scrollTo(0,0);
     }
     toast(message(e));
@@ -515,6 +567,7 @@ async function run(fn){
 }
 document.addEventListener('click',e=>{
   const target=e.target.closest('[data-action]');
+  if(!$('#overlay').hidden&&!$('#dialog').contains(target))return;
   if(target&&!target.disabled)run(()=>action(target.dataset.action));
 });
 document.addEventListener('submit',e=>{e.preventDefault();run(()=>submitForm(e.target))});

@@ -31,6 +31,14 @@ button.ghost,button.link,nav button{border:0;background:transparent;padding:8px}
 nav button{padding:11px 16px;color:#bdd0dc}
 nav button.current{color:white;background:#25495a}
 .danger{color:#af3f31}
+.danger:not(.link){border-color:#e9c7c0;min-height:44px}
+.destroy{background:#ae382e;border-color:#ae382e;color:white;min-height:44px}
+.locked{color:var(--muted);background:#f6f9fa;min-height:44px}
+.deleteInfo{background:#f6f9fa;padding:14px;border-radius:10px}
+.deleteInfo small{color:#99372e;margin-bottom:4px}
+.deleteActions{justify-content:space-between}
+.deleteActions button{min-height:44px}
+.deleteActions [data-action="backupDelete"]{margin-right:auto}
 .demo,.online,.badge{font-size:12px;font-weight:600;border-radius:7px;white-space:nowrap;display:inline-flex;gap:6px;align-items:center;padding:4px 9px}
 .demo{background:#624a29;color:#ffe0a9}
 .online{color:#bcf4e1;max-width:150px;overflow:hidden}
@@ -72,8 +80,14 @@ input:disabled,select:disabled,textarea:disabled{color:#415462;background:#f2f6f
 .search:focus-within{border-color:var(--accent)}
 .toolbar select{max-width:230px;margin-right:auto}
 .line{display:grid;grid-template-columns:1.35fr 1.6fr .8fr .68fr .7fr 18px;gap:12px;align-items:center;padding:18px 22px;text-align:left}
-.headings{background:#f6f9fa;font-size:13px;color:var(--muted);padding-block:11px}
-button.item,.short{border:0;border-top:1px solid #e5edf0;width:100%;border-radius:0;font-weight:400}
+.ledgerRow{display:flex;align-items:center;border-top:1px solid #e5edf0}
+.ledgerRow .line{flex:1;min-width:0}
+.rowAction{display:flex;justify-content:center;flex:0 0 100px;padding-right:16px}
+.rowAction button{padding:8px 12px}
+.headings{background:#f6f9fa;font-size:13px;color:var(--muted);border:0}
+.headings .line{padding-block:11px}
+button.item,.short{border:0;width:100%;border-radius:0;font-weight:400}
+.short{border-top:1px solid #e5edf0}
 .item .badge{justify-self:start}
 .item svg{color:#91a3ac}
 .project{font-size:16px;font-weight:650}
@@ -154,8 +168,12 @@ body.modal{overflow:hidden}
   .search{min-width:100%;max-width:none}
   input,select,textarea,label input,label select,label textarea{font-size:16px}
   button{padding:9px 12px}
-  .line.headings{display:none}
-  button.item{position:relative;grid-template-columns:minmax(0,1fr) auto;background:#fff;border:1px solid var(--line);border-radius:12px;margin-bottom:10px;gap:10px;padding:15px}
+  .ledgerRow.headings{display:none}
+  .ledgerRow{display:block;background:white;border:1px solid var(--line);border-radius:12px;margin-bottom:10px}
+  .rowAction{justify-content:flex-end;margin:0 14px;padding:8px 0;border-top:1px solid var(--line)}
+  .rowAction button{min-width:90px}
+  .deleteActions [data-action="backupDelete"]{flex-basis:100%}
+  button.item{position:relative;grid-template-columns:minmax(0,1fr) auto;background:#fff;border-radius:12px;gap:10px;padding:15px}
   .item .badge{grid-column:2;grid-row:1;justify-self:end;align-self:start}
   .item .pair{grid-column:1/-1;font-size:13px}
   .item .people,.item .marks{border-top:1px solid #edf1f2;padding-top:10px}
