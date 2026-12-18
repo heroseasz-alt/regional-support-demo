@@ -185,13 +185,13 @@ function createForm(){
   modal('提出支持需求',`<form id="create">
     <label>项目名称<input name="project" maxlength="150" required placeholder="请输入项目名称"></label>
     <div class="grid">
-      <label>被支持方（申请）<select name="supportedOffice">${options(own,own[0])}</select></label>
-      <label>支持方（派出）<select name="supportOffice">${options(offices,offices.find(o=>o!==own[0]))}</select></label>
+      <label>申请办事处（被支持方）<select name="supportedOffice" required>${options(own,own[0])}</select></label>
+      <label>响应办事处（支持方）<select name="supportOffice" required>${responseOptions(own[0],demo?offices.find(o=>o!==own[0]):'')}</select></label>
       <label>需求人数<input name="reqCount" type="number" required min="1" max="99" value="1"></label>
       <label>单价（元 / 人天）<input disabled value="${money(settings.price)}"></label>
       <label>需求开始<input type="date" name="reqStart"></label><label>预计结束<input type="date" name="reqEnd"></label>
     </div>
-    <p>创建后双方办事处固定。${demo?'此处仅用于模拟。':'双方成员都可以查看和填写本条记录。'}</p>
+    <p>${demo?'仅用于模拟。':'双方成员均可查看和填写记录。'}申请与响应办事处不能相同，填写应答或签字后双方锁定。</p>
     <button class="primary wide">创建并填写</button></form>`);
 }
 function openRow(id){
@@ -207,6 +207,41 @@ function field(label,key,kind='text',index=null){
   if(kind==='note')control=`<textarea ${attr} rows="2" maxlength="1200">${value}</textarea>`;
   if(kind==='type')control=`<select ${attr}>${options(['自有员工','长期第三方'],obj[key])}</select>`;
   return `<label>${label}${control}</label>`;
+}
+function responseOptions(applicant,current){
+  const selected=current===applicant?'':current;
+  return '<option value="">请选择响应办事处</option>'+options(settings.offices.filter(o=>o!==applicant),selected);
+}
+function officeLock(key){
+  const b=draft.body;
+  if(draft.period||slotCount(draft))return '已签字或已结算，办事处已锁定。';
+  if(!settings.offices.includes(b.supportedOffice)||!settings.offices.includes(b.supportOffice))
+    return '历史记录保留原办事处。';
+  if(conflict)return '请先处理版本冲突。';
+  if(!admin()&&key==='supportedOffice')return '申请办事处由发起账号确定。';
+  if(!admin()&&store.user.office!==b.supportedOffice)return '仅申请方或超级管理员可调整响应办事处。';
+  return hasResponse(b)?'已有应答或人员安排，办事处已锁定。':'';
+}
+function officeSelect(key,label){
+  const b=draft.body,other=key==='supportedOffice'?b.supportOffice:b.supportedOffice;
+  const list=settings.offices.filter(o=>o!==other);
+  if(!list.includes(b[key]))list.unshift(b[key]);
+  const reason=officeLock(key);
+  return `<label>${label}<select data-office="${key}" ${reason?'disabled':''}>${options(list,b[key])}</select>
+    <small data-hint="${key}">${esc(reason)}</small></label>`;
+}
+async function changeOffice(key,value){
+  if(!draft||!['supportedOffice','supportOffice'].includes(key))return;
+  const reason=officeLock(key);
+  if(reason)throw Error(reason);
+  if(!settings.offices.includes(value)||[draft.body.supportedOffice,draft.body.supportOffice].includes(value))
+    throw Error('请选择不同的申请和响应办事处。');
+  const old=draft.body[key];
+  if(!confirm(`将 ${draft.no} 的${key==='supportedOffice'?'申请':'响应'}办事处从「${old}」改为「${value}」？\n原办事处将失去访问权限，新办事处将看到该记录。`))return;
+  await flush();
+  if(officeLock(key))throw Error('当前不能更改办事处，请核对记录。');
+  accept(await store.change('edit',draft,{...draft.body,[key]:value}));
+  toast('办事处已更新');
 }
 function personCard(p,i,actuals){
   const fields=actuals?[['去程','depart'],['现场开始','onsiteStart'],['现场结束','onsiteEnd'],['返程','ret']]:
@@ -237,10 +272,12 @@ function detail(){
       <div class="row">${signs(r)}<b id="cost"></b></div></section>
     ${r.period?`<p class="info">本条记录已纳入 ${esc(r.period)} 结算，当前只读。${lockedHint}</p>`:''}
     <fieldset ${r.period?'disabled':''}>
-    <section class="panel"><h2><em>01</em> 提出需求</h2><div class="grid">
+    <section class="panel"><h2><em>01</em> 提出需求</h2>
+    ${officeSelect('supportedOffice','申请办事处（被支持方）')}<div class="grid">
       ${field('项目名称','project')}${field('需求人数','reqCount','number')}${field('需求开始','reqStart','date')}${field('预计结束','reqEnd','date')}
     </div>${field('需求说明','reqNote','note')}</section>
     <section class="panel"><div class="row"><h2><em>02</em> 支持方应答</h2>${btn('add',icon('plus')+'增加人员','outline',b.persons.length>=99)}</div>
+      ${officeSelect('supportOffice','响应办事处（支持方）')}
       ${b.persons.map((p,i)=>personCard(p,i,false)).join('')}${field('应答说明','respNote','note')}</section>
     <section class="panel"><h2><em>03</em> 事前确认</h2><p id="preHint"></p>${signCards('pre')}</section>
     <section class="panel"><h2><em>04</em> 实际记录</h2>
@@ -260,6 +297,11 @@ function updateStatus(){
   $('#saveInfo').className=dirty?'caution':'';
   $('#project').textContent=b.project||'未命名项目';
   $('#state').innerHTML=badge(draft);
+  for(const el of document.querySelectorAll('#app [data-office]')){
+    const reason=officeLock(el.dataset.office);
+    el.disabled=!!reason;
+    $(`[data-hint="${el.dataset.office}"]`).textContent=reason;
+  }
   $('#cost').textContent=`${total(draft)} 人天　¥ ${money(amount(draft))}`;
   $('#total').textContent=`${total(draft)} 人天 × ${money(draft.unit)} 元 = ${money(amount(draft))} 元`;
   b.persons.forEach((p,i)=>{
@@ -544,7 +586,8 @@ async function submitForm(form){
     try{await refresh()}catch(e){await store.logout();throw e}
   }else if(form.id==='create'){
     const b={...emptyBody(),...input,reqCount:Number(input.reqCount),project:input.project.trim()};
-    if(!b.project||b.supportedOffice===b.supportOffice)throw Error('请填写项目名称，并选择两个不同的办事处。');
+    if(!b.project||!settings.offices.includes(b.supportedOffice)||!settings.offices.includes(b.supportOffice)||
+       b.supportedOffice===b.supportOffice)throw Error('请填写项目名称，并选择两个不同的办事处。');
     if(b.reqEnd&&b.reqStart>b.reqEnd)throw Error('预计结束不能早于开始日期。');
     b.persons=Array.from({length:b.reqCount},emptyPerson);
     const r=await store.change('create',null,b);
@@ -586,6 +629,17 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
   const el=e.target;
+  if(el.form?.id==='create'&&el.name==='supportedOffice'){
+    const response=el.form.elements.supportOffice;
+    response.innerHTML=responseOptions(el.value,response.value);
+    return;
+  }
+  if(el.dataset.office&&draft){
+    const key=el.dataset.office,value=el.value;
+    el.value=draft.body[key];
+    if(value!==el.value)run(()=>changeOffice(key,value));
+    return;
+  }
   if(el.id==='month'&&el.value){month=el.value;render()}
   if(el.id==='period'){period=el.value;render()}
   if(el.dataset.field==='reqCount'&&draft&&!draft.period&&el.validity.valid){

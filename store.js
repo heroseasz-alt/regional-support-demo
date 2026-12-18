@@ -16,6 +16,8 @@ const emptyBody = () => ({
   supportedOffice:'', supportOffice:'', project:'', reqCount:1, reqStart:'', reqEnd:'',
   reqNote:'', respNote:'', extraNote:'', persons:[emptyPerson()]
 });
+const hasResponse=b=>!!(b.respNote||b.extraNote||b.persons.some(p=>
+  p.name||p.type!=='自有员工'||p.plannedStart||p.plannedEnd||p.depart||p.onsiteStart||p.onsiteEnd||p.ret));
 function days(a,b) {
   if (!a || !b || b < a) return 0;
   return Math.max(1,(Date.parse(b)-Date.parse(a))/86400000);
@@ -97,7 +99,18 @@ class DemoStore {
       if(!row) throw Error('记录不可用');
       if(row.version!==r.version) throw Error('VERSION_CONFLICT');
       if(row.period) throw Error('记录已结算');
-      if(op==='edit') row.body=clone(data);
+      if(op==='edit'){
+        const b=row.body;
+        if(data.supportedOffice!==b.supportedOffice||data.supportOffice!==b.supportOffice){
+          if(Object.keys(row.sigs).length||hasResponse(b)||hasResponse(data))throw Error('已有应答或签字，不能更改办事处');
+          if(this.user.role!=='admin'&&(this.user.office!==b.supportedOffice||data.supportedOffice!==b.supportedOffice))
+            throw Error('无权更改办事处');
+          if(data.supportOffice===data.supportedOffice||
+             ![b.supportedOffice,b.supportOffice,data.supportedOffice,data.supportOffice].every(o=>db.settings.offices.includes(o)))
+            throw Error('请选择不同的申请和响应办事处。');
+        }
+        row.body=clone(data);
+      }
       if(op==='sign') {
         if(row.sigs[data.slot]) throw Error('该位置已有签字');
         row.sigs[data.slot]=signatureSnapshot(row,data.slot,data.name,data.img);
