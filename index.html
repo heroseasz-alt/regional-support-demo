@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#102f40">
+  <meta name="referrer" content="no-referrer">
+  <title>跨区域交付人力支持</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="config.js"></script>
+  <script defer src="store.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="shell top">
+      <div class="brand">
+        <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <rect width="36" height="36" rx="10" fill="#0c786f"/>
+          <path d="M7 14L12 9H27L22 14H7Z" fill="#fff"/>
+          <path d="M29 22L24 27H9L14 22H29Z" fill="#81f2d2"/>
+          <path d="M16 19L21 14H27L22 19Z" fill="#81f2d2"/>
+        </svg>
+        <span>跨区域交付人力支持</span>
+      </div>
+      <nav id="nav" aria-label="主导航"></nav>
+      <div id="mode"></div>
+    </div>
+  </header>
+  <div id="notice" class="shell" role="status"></div>
+  <main id="app" class="shell"><p>正在打开台账…</p></main>
+  <div id="overlay" hidden>
+    <section id="dialog" role="dialog" aria-modal="true" aria-labelledby="dialogTitle"></section>
+  </div>
+  <div id="toast" role="status" hidden></div>
+  <article id="print"></article>
+  <noscript>请启用 JavaScript 后重新打开。</noscript>
+</body>
+</html>
