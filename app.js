@@ -62,7 +62,7 @@ function render(){
 function login(){
   $('#mode').textContent='在线版';
   $('#app').innerHTML=`<form id="login" class="panel login"><small>账号登录</small><h1>跨区域交付人力支持</h1>
-    <p>请使用管理员分配的工作账号。</p>
+    <p>仅限模拟测试。请使用测试账号，勿输入工作密码、真实资料或签名。</p>
     <label>邮箱<input type="email" name="email" required autocomplete="username"></label>
     <label>密码<input type="password" name="password" required autocomplete="current-password"></label>
     <button class="primary">登录</button></form>`;
