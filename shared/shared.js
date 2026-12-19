@@ -5,8 +5,7 @@ const configured = /^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(config?.url) &&
   /^sb_publishable_[A-Za-z0-9_-]+$/.test(config?.publishableKey);
 let client, me, demo=false, busy=false, polling=false, epoch=0;
 let officeEntry=null;
-const officeStorage='support-office:'+config?.url;
-const cityOf=office=>office.replace(/区域(?:客服|服务)中心$/,'');
+const officeStorage='support-office-session:'+config?.url;
 let dirty=false, conflict=false, pending=null, timer=0, revision=0, checked='';
 const admin=()=>me?.role==='admin';
 const canAssign=r=>!anySig(r,PRE)&&!anySig(r,POST)&&(admin()||r.supportedOffice===me.office);
@@ -33,6 +32,7 @@ function notice(text=''){
 }
 function report(e){
   const msg=e?.message||'操作未完成';
+  if(msg==='OFFICE_EXPIRED'){expireOffice();return}
   if(/VERSION_CONFLICT|记录不存在|记录不可用|已被删除/.test(msg)){
     conflict=!!curId;
     notice(curId?'其他人已修改或删除此记录。未覆盖云端，请先备份草稿再核对。':'云端数据已变动，请重新同步再操作。');
@@ -55,7 +55,7 @@ async function run(fn){
 }
 function fileBar(){
   const state=demo?'试用 · 不同步':conflict?'版本冲突':pending?'正在保存…':dirty?'未保存':`已存云端 · ${checked}`;
-  $('#fileBar').innerHTML=`<span>${officeEntry?'公开入口 · 未核验个人身份':esc(me.display_name)} · ${esc(me.office)}</span>
+  $('#fileBar').innerHTML=`<span>${officeEntry?'办事处账号':esc(me.display_name)} · ${esc(me.office)}</span>
     <span class="${dirty||conflict?'dirty':'ok'}" role="status">${state}</span>
     ${demo?'':'<button class="b g" onclick="syncNow()">同步</button>'}
     <button class="b ok" onclick="saveNow()">保存</button>
@@ -82,8 +82,8 @@ function welcome(){
         <input name="token" aria-label="邮件验证码" autocomplete="one-time-code" inputmode="numeric" required>
         <button class="b g" type="button" onclick="sendCode()">获取验证码</button></div>`:
       '<label class="f">管理员密码<input name="password" type="password" autocomplete="current-password" required></label>'}`:`
-      <label class="f">密码（城市简称）<input name="city" type="text" autocomplete="off" maxlength="16" placeholder="请输入${esc(cityOf(office))}" required></label>
-      <small>简称为公开入口，不验证个人身份。任何人选择对应中心都能查看、修改和签字。请勿填写敏感信息或使用真实签名。</small>`;
+      <label class="f">办事处密码<input name="officePassword" type="password" autocomplete="current-password" maxlength="72" placeholder="请输入管理员设置的密码" required></label>
+      <div class="forgot"><button type="button" onclick="forgotPassword()">忘记密码？</button></div>`;
   }
   form.elements.office.onchange=()=>{notice();showFields()};
   showFields();
@@ -124,10 +124,13 @@ function sendCode(){
 async function login(){
   const f=$('#login').elements;
   if(f.office.value!=='管理员'){
-    const city=f.city.value.trim();
-    if(!centers.includes(f.office.value)||city!==cityOf(f.office.value))
-      throw Error('简称不匹配，请输入所选办事处的完整城市名。');
-    await enterOffice(f.office.value,city);
+    const office=f.office.value;
+    const password=f.officePassword.value;
+    f.officePassword.value='';
+    if(!centers.includes(office))throw Error('请选择所属办事处。');
+    const result=await officeApi('login',{p_office:office,p_password:password});
+    if(!result?.token)throw Error('密码错误、尚未设置或暂时锁定。连续输错 5 次请等待 10 分钟，或联系管理员重置。');
+    await enterOffice(result.token,office);
     return;
   }
   await connect();
@@ -139,23 +142,6 @@ async function login(){
   if(error)throw Error('登录未成功，请核对账号、凭证和网络。');
   try{await refresh(false,f.office.value)}
   catch(e){await client.auth.signOut({scope:'local'});throw e}
-}
-async function enterOffice(office,city){
-  officeEntry={p_office:office,p_city:city};
-  try{await refresh(false,office)}
-  catch(e){officeEntry=null;throw e}
-  sessionStorage.setItem(officeStorage,office);
-}
-// 仅发送公开入口参数，不附带任何管理员令牌，也不创建或复用 Auth 账号。
-async function officeRequest(op,row=null,data={}){
-  const response=await fetch(config.url+'/rest/v1/rpc/support_office',{
-    method:'POST',credentials:'omit',signal:AbortSignal.timeout(30000),
-    headers:{apikey:config.publishableKey,'Content-Type':'application/json'},
-    body:JSON.stringify({...officeEntry,p_op:op,p_id:row?.id??null,p_version:row?.version??null,p_data:data})
-  });
-  const result=await response.json();
-  if(!response.ok)throw Error(result?.message||'办事处连接失败，请稍后重试。');
-  return result;
 }
 async function query(request){
   const {data,error}=await request;
@@ -179,6 +165,7 @@ async function refresh(quiet=false,choice='',discard=false){
     query(table('settings').select('*').eq('id',1).maybeSingle())
   ]);
   if(!user||!cfg)throw Error('此账号未分配权限，请联系管理员。');
+  if(!officeEntry&&choice==='管理员'&&user.role!=='admin')throw Error('此账号没有管理员权限。');
   if(choice&&choice!==user.office&&!(choice==='管理员'&&user.role==='admin'))
     throw Error('所选用户名与账号所属办事处不一致。');
   const old=new Map((db?.records||[]).map(r=>[r.id,r]));
@@ -211,6 +198,7 @@ async function refresh(quiet=false,choice='',discard=false){
   if(stamp!==epoch||(!discard&&(dirty||pending||conflict))||visibleModal()||(quiet&&(editing()||busy||setUnlock)))return;
   const changed=list.length!==db?.records.length||list.some(r=>old.get(r.id)!==r)||
     cfg.version!==db?.settings.version||JSON.stringify(user)!==JSON.stringify(me);
+  if(cfg.version!==db?.settings.version||user.role!=='admin')passwordInfo=null;
   me=user;db={settings:cloudSettings(cfg),records:list.sort((a,b)=>a.createdAt.localeCompare(b.createdAt))};
   if(discard)dirty=conflict=false;
   if(curId&&!getRec(curId)){view='list';curId=null;toast('该记录已删除或已不再可见',true)}
@@ -276,7 +264,10 @@ function exitTool(){run(async()=>{
   else{
     if((dirty||setUnlock||conflict)&&!confirm('仍有未提交的修改，请先备份。确认放弃并退出？'))return;
     clearTimeout(timer);if(pending)await pending;
-    if(officeEntry)sessionStorage.removeItem(officeStorage);
+    if(officeEntry){
+      await officeRequest('logout');
+      sessionStorage.removeItem(officeStorage);
+    }
     else{
       const {error}=await client.auth.signOut({scope:'local'});
       if(error)throw Error('退出未完成，请关闭此标签页。');
@@ -290,8 +281,8 @@ function addRecord(){
     <label class="f">支持办事处（可稍后选）<select name="from">${officeOpts('','请选择')}</select></label>
     <label class="f">项目名称<input name="project" required maxlength="150"></label>
     <label class="f">需求人数<input name="count" type="number" required min="1" max="99" value="1"></label></div>
-    <p class="muted">${officeEntry?'本记录将向双方简称入口公开，请勿输入敏感资料。':
-      admin()&&!demo?'新建记录默认不向简称入口开放，可在详情页手动开启。':'选择支持办事处后，对方可查看和填写这条需求。'}</p>
+    <p class="muted">${officeEntry?'仅参与双方的办事处账号及管理员可查看这条记录。':
+      admin()&&!demo?'新建记录默认不向办事处开放，可在详情页手动开启。':'选择支持办事处后，对方可查看和填写这条需求。'}</p>
     <div class="bar"><button class="b ok">创建并填写</button><button type="button" class="b g" onclick="closeModal()">取消</button></div></form>`;
   $('#modal').style.display='flex';
   $('#create').onsubmit=e=>{
@@ -309,15 +300,15 @@ function addRecord(){
 }
 function sharingBar(r){
   if(demo)return '';
-  const hint=r.officeShared?'已向双方简称入口公开，任何人可选对应中心访问。请勿填写敏感信息或使用真实签名。':'未向办事处简称入口开放';
+  const hint=r.officeShared?'已向参与双方的办事处账号开放。':'未向办事处开放';
   return `<div class="bar"><small>${hint}</small>${admin()&&(!r.settledPeriod||r.officeShared)?
-    `<button class="b g" onclick="toggleSharing()">${r.officeShared?'关闭简称访问':'开放给办事处'}</button>`:''}</div>`;
+    `<button class="b g" onclick="toggleSharing()">${r.officeShared?'关闭办事处访问':'开放给办事处'}</button>`:''}</div>`;
 }
 function toggleSharing(){run(async()=>{
   const r=getRec(curId);
   if(!admin()||!r||demo)return;
   const enabled=!r.officeShared;
-  if(!confirm(enabled?'任何人选择参与中心并输入城市名，就能查看这条记录（包括人员、签字和日志）、修改及签字。确认内容可以公开？':'关闭后，简称入口将不能再读取或修改此记录，已下载的副本不会被收回。'))return;
+  if(!confirm(enabled?'向参与双方的办事处账号开放本记录（含人员、签字和日志），允许编辑与本方签字？':'关闭后，办事处账号将不能再读取或修改此记录，已下载的副本不会被收回。'))return;
   flushDetail();await flush();
   Object.assign(r,fromRow(await change('share',r,{enabled})));
   markChecked();notice();render();
@@ -343,7 +334,7 @@ function confirmSign(){run(async()=>{
       content:signedContent(r,st),office:role===SUP?r.supportOffice:r.supportedOffice};
     log(r,'演示签字');r.updatedAt=nowISO();
   }else{
-    Object.assign(r,fromRow(await change('sign',r,{stage:st,role,img})));
+    Object.assign(r,fromRow(await change('sign',r,{stage:st,role,img,settingsVersion:db.settings.version})));
     markChecked();notice();
   }
   closeModal();render();toast(demo?'试用签字已记录':'签字已存云端');
@@ -377,6 +368,7 @@ async function saveSettings(){
     const [name,...mgr]=l.split(/[,，]/);return {name:name.trim(),manager:mgr.join(',').trim()};
   });
   await configure({price:+$('#sPrice').value,orgName:$('#sOrg').value.trim(),offices});
+  passwordInfo=null;
   setUnlock=false;if(!demo){markChecked();notice()}render();
 }
 function clearAllData(){run(async()=>{
@@ -412,7 +404,7 @@ async function restore(list){
       const inc=safeRecord(item);
       const existing=db.records.find(r=>r.id===inc.id||r.no===inc.no&&Date.parse(r.createdAt)===Date.parse(inc.createdAt));
       if(existing?.settledPeriod)continue;
-      if(existing?.officeShared)throw Error(`请先在 ${existing.no} 详情中关闭简称访问，再覆盖导入。`);
+      if(existing?.officeShared)throw Error(`请先在 ${existing.no} 详情中关闭办事处访问，再覆盖导入。`);
       if(existing){
         inc.id=existing.id;inc.no=existing.no;
         for(const st of [PRE,POST])for(const role of [SUP,SPD])
@@ -474,9 +466,10 @@ document.addEventListener('visibilitychange',()=>{
 window.addEventListener('online',poll);
 setInterval(poll,15000);
 (async()=>{
-  const office=configured&&sessionStorage.getItem(officeStorage);
-  if(centers.includes(office)){
-    try{await enterOffice(office,cityOf(office));return}
+  if(configured)sessionStorage.removeItem('support-office:'+config.url);
+  const token=configured&&sessionStorage.getItem(officeStorage);
+  if(token){
+    try{await enterOffice(token);return}
     catch(e){sessionStorage.removeItem(officeStorage);report(e);welcome();return}
   }
   if(configured&&sessionStorage.getItem('support:'+config.url)){

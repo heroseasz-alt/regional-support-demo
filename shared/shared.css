@@ -8,6 +8,15 @@
 .access .bar{flex-wrap:nowrap;margin-bottom:4px}
 .access .bar input{min-width:90px}
 .access .bar button{width:auto;white-space:nowrap}
+.access .forgot{text-align:right;margin:-10px 0 8px}
+.access .forgot button{border:0;background:transparent;color:#245695;font-weight:600;cursor:pointer;width:auto;padding:4px 0 4px 16px;min-height:34px}
+.access .forgot button:hover{text-decoration:underline}
+#passwordPanel h3{margin:0 auto 0 0}
+#passwordPanel td:last-child{white-space:nowrap}
+#passwordPanel table{min-width:620px}
+#passwordEdit .bar{justify-content:flex-end;margin:20px 0 0}
+#passwordEdit label{margin-top:12px}
+#resetMail{text-decoration:none}
 .access hr{margin:22px 0;border:0;border-top:1px solid #e2e7ee}
 #fileBar{flex-wrap:wrap}
 #fileBar .b.ok{color:white}

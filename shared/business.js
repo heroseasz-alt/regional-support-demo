@@ -202,7 +202,7 @@ function rDetail(){
  const sigBox=(st,role,office,title)=>{
   const s=r.sigs[st][role];
   return`<div class="sigbox"><b>${title}</b><span class="nm">${esc(s?.office||office)||'—'}</span>`+
-  (sigValid(r,st,role)?`${s.img?`<img src="${esc(s.img)}">`:`<div style="height:80px;border-bottom:1px solid #ccc;font:italic 28px serif;padding-top:20px">${esc(s.name)}</div>`}<div class="nm">签字人:${esc(s.name)}<br>时间:${fmtT(s.time)}</div>`
+  (sigValid(r,st,role)?`${s.img?`<img src="${esc(s.img)}">`:`<div style="height:80px;border-bottom:1px solid #ccc;font:italic 28px serif;padding-top:20px">${esc(s.name)}</div>`}<div class="nm">${s.manager?'负责人':'签字人'}:${esc(s.manager||s.name)}<br>时间:${fmtT(s.time)}</div>`
   :`<div class="muted" style="flex:1">尚未签字</div><button class="b" ${!canSign(r,role)?'disabled':''} onclick="openSign('${r.id}','${st}','${role}')">签字</button>`)+`</div>`;
  };
  return`<div class="card"><div class="bar"><button class="b g" onclick="go('list')">← 返回台账</button>
@@ -325,12 +325,13 @@ function openSign(id,st,role){
  if(err){alert(err);render();return}
  signCtx={id,st,role};
  const office=role===SUP?r.supportOffice:r.supportedOffice;
- const mgr=demo?'演示签字':me.display_name;
+ const mgr=demo?'演示签字':officeEntry?db.settings.offices.find(o=>o.name===office)?.manager:me.display_name;
+ if(!mgr){signCtx=null;toast('请先联系管理员设置本中心负责人，随后同步。',true);return}
  const sum=st===PRE?`${esc(r.supportOffice)} → ${esc(r.supportedOffice)} | ${esc(r.project)} | 需求 ${r.reqCount} 人 / 应答 ${PL(r).length} 人:${PL(r).map(p=>`${esc(p.name)}(${esc(p.type)} ${esc(p.plannedStart)}~${esc(p.plannedEnd)})`).join(';')}`
   :`${esc(r.supportOffice)} → ${esc(r.supportedOffice)} | ${PL(r).map(p=>`${esc(p.name)} ${esc(p.depart)}~${esc(p.ret)}(${pDays(p)}天)`).join(';')} | 合计 ${totalDays(r)} 人天 × ${money(r.unit)} = ${money(amountOf(r))} 元`;
  $('#modalBox').innerHTML=`<h3 style="margin:0 0 6px">${st===PRE?'事前确认':'结算确认'}签字 —— ${role===SUP?'支持方':'被支持方'}负责人(${esc(office)})</h3>
-  <div class="note" style="font-size:12px">${sum}<br>${r.officeShared?'此记录公开，签字不验证身份。请使用非敏感标记。':''}请核对以上内容，签字确认后不能撤销。</div>
-  <label class="f">签字人姓名<input id="sgName" readonly value="${esc(mgr)}"></label>
+  <div class="note" style="font-size:12px">${sum}<br>${officeEntry?'签署后将保存当前负责人全名，并在双方记录及 PDF 中显示。请由负责人本人签字。':''}请核对以上内容，签字确认后不能撤销。</div>
+  <label class="f">${officeEntry?'本中心负责人（打码显示）':'签字人姓名'}<input id="sgName" readonly value="${esc(mgr)}"></label>
   <div style="margin:8px 0 4px;font-size:12px;color:#666">请在下方框内手写签名(鼠标/触屏/手写笔均可)</div>
   <canvas id="pad" width="1000" height="380"></canvas>
   <div class="bar" style="margin:10px 0 0;justify-content:flex-end"><button class="b g" onclick="clearPad()">清除重签</button><button class="b g" onclick="closeModal()">取消</button><button class="b ok" onclick="confirmSign()">确认签字</button></div>`;
@@ -342,7 +343,7 @@ function openSign(id,st,role){
  c.onpointerup=c.onpointercancel=()=>{drawing=false};
 }
 function clearPad(){const c=$('#pad');padCtx.clearRect(0,0,c.width,c.height);hasInk=false}
-function closeModal(){$('#modal').style.display='none';signCtx=null}
+function closeModal(){$('#modal').style.display='none';$('#modalBox').replaceChildren();signCtx=null}
 /* 签名图压缩:去掉四周空白,缩到高≤160,存成4级灰度PNG(约为原图的1/10) */
 const SIG_H=160,SIG_W=640;
 const CRC_T=new Uint32Array(256).map((_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0});
@@ -377,7 +378,7 @@ function pTable(r,st){
 }
 function stageSheet(r,st,stamp='打印时间'){
  const s=st==='pre'?PRE:POST,title=st==='pre'?'跨区域交付人力支持确认单(事前确认)':'跨区域交付人力支持结算确认单';
- const sg=(role,office,label)=>{const x=r.sigs[s][role],ok=sigValid(r,s,role);return`<div><b>${label}</b><br>办事处:${esc(x?.office||office)}${ok?(x.img?`<img src="${esc(x.img)}">`:`<div style="font:italic 26px serif;height:70px;padding-top:16px">${esc(x.name)}</div>`)+`签字人:${esc(x.name)}<br>签字时间:${fmtT(x.time)}`:'<div style="height:90px"></div>签字人:__________　日期:__________'}</div>`};
+ const sg=(role,office,label)=>{const x=r.sigs[s][role],ok=sigValid(r,s,role);return`<div><b>${label}</b><br>办事处:${esc(x?.office||office)}${ok?(x.img?`<img src="${esc(x.img)}">`:`<div style="font:italic 26px serif;height:70px;padding-top:16px">${esc(x.name)}</div>`)+`${x.manager?'负责人':'签字人'}:${esc(x.manager||x.name)}<br>签字时间:${fmtT(x.time)}`:'<div style="height:90px"></div>签字人:__________　日期:__________'}</div>`};
  let rows=`<tr><th>记录序号</th><td>${esc(r.no)}</td><th>确认类型</th><td>${st==='pre'?'事前确认':'结算确认'}</td></tr>
  <tr><th>支持办事处(派出方)</th><td>${esc(r.supportOffice)}</td><th>被支持办事处</th><td>${esc(r.supportedOffice)}</td></tr>
  <tr><th>项目名称</th><td colspan="3">${esc(r.project)}</td></tr>
@@ -587,7 +588,7 @@ function rSettings(){
   <label class="f" style="margin-top:10px">办事处及负责人(每行一个:办事处名称,负责人姓名)<textarea id="sOff" style="min-height:130px" ${d}>${esc(db.settings.offices.map(o=>o.name+(o.manager?','+o.manager:'')).join('\n'))}</textarea></label>
   <div class="note">单价修改只影响之后新记录,已记录的单价保持不变。办事处改名不会同步到已有记录,请在启用前一次性设置好。</div>
   ${setUnlock?`<button class="b g" onclick="lockSettings()">取消</button> 修改完成后请点击右上角“保存”。`:`<button class="b" onclick="unlockSettings()" ${admin()?'':'disabled'}>修改设置</button>`}</div>
- <div class="card"><h3>数据备份</h3>
+ ${passwordPanel()}<div class="card"><h3>数据备份</h3>
   <div class="note">${demo?'本机试用：关闭或刷新页面后清空，未上传任何记录。':'云端共享：只备份当前账号可见的记录。备份含人员和签字，请妥善保管。'}</div>
   <div class="bar">
    <label class="f" style="flex:1;max-width:480px">单条备份
