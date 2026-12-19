@@ -68,9 +68,7 @@ function welcome(){
       <label class="f">用户名<select name="office">${[...centers,'管理员'].map(s=>`<option>${esc(s)}</option>`).join('')}</select></label>
       <div id="credentials"></div>
       <button class="b">进入共享台账</button></form>`:
-      `<div class="note">共享数据库尚未接通。现在只能试用界面，不能保存到云端。</div>`}
-    <hr><button class="b g" onclick="preview()">试用原版功能（模拟数据）</button>
-    <small>试用数据仅在当前页面保留，刷新即清空。请勿输入真实信息或签名。</small>
+      `<div class="note">共享数据库尚未配置，请联系管理员。</div>`}
     </section>`;
   if(!configured)return;
   const form=$('#login');
