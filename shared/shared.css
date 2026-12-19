@@ -1,0 +1,37 @@
+.access{max-width:470px;margin:7vh auto;padding:28px;line-height:1.65;border-top:4px solid #2f5388}
+.access h2{font-size:21px;color:#1f3a5f;margin:0 0 6px}
+.access label.f{margin:14px 0;font-size:14px;color:#33475e}
+.access :is(input,select,button){min-height:42px;font-size:15px}
+.access button{width:100%}
+.access small{display:block;color:#556780;margin-top:10px}
+.access fieldset{padding:0;border:0;min-width:0}
+.access .bar{flex-wrap:nowrap;margin-bottom:4px}
+.access .bar input{min-width:90px}
+.access .bar button{width:auto;white-space:nowrap}
+.access hr{margin:22px 0;border:0;border-top:1px solid #e2e7ee}
+#fileBar{flex-wrap:wrap}
+#fileBar .b.ok{color:white}
+#cloudAlert:not(:empty){position:sticky;top:0;z-index:10;margin:0;padding:10px 20px}
+#modal .box{max-height:94vh;overflow:auto}
+.card{overflow-x:auto}
+.card td{overflow-wrap:anywhere}
+#app .click td:first-child{min-width:105px}
+#app .click td:nth-child(3),#app .click td:nth-child(4){min-width:104px}
+[hidden]{display:none!important}
+@media print{#cloudAlert{display:none!important}}
+@media(max-width:760px){
+  main{padding:10px}
+  header{gap:8px;padding:12px}
+  header h1{font-size:16px}
+  nav button{padding:8px}
+  #fileBar{margin:0}
+  .card{padding:12px}
+  .access{margin-top:2vh;padding:18px}
+  .sigs{grid-template-columns:1fr}
+  .bar label.f{min-width:0;max-width:100%}
+  .card input,.card select,.card textarea{font-size:16px}
+  .card table.ptab input[type=date]{min-width:150px}
+  .card table.ptab input[type=text]{min-width:120px}
+  .card table.ptab select{min-width:135px}
+  .b{min-height:36px}
+}
