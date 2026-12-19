@@ -210,7 +210,7 @@ function rDetail(){
   <button class="b g" onclick="exportRecord(curId)">备份本条（JSON）</button>
   <button class="b g" onclick="pdfMenu('${r.id}')">导出记录（PDF版）</button>
   <button class="b r" onclick="delRecord('${r.id}')" ${!admin()||settled?'disabled':''}>删除</button>
- </div>${settled?`<div class="note">本记录已纳入 ${esc(r.settledPeriod)} 结算,已锁定。如需修改请先在“半年结算”撤销该期结算。</div>`:''}</div>
+ </div>${sharingBar(r)}${settled?`<div class="note">本记录已纳入 ${esc(r.settledPeriod)} 结算,已锁定。如需修改请先在“半年结算”撤销该期结算。</div>`:''}</div>
 
  <div class="card"><h3>① 提出需求 <small>需求人数 ≥ 2 即多人模式,由支持方在②中逐人填写</small></h3>
   <div class="grid">
@@ -329,7 +329,7 @@ function openSign(id,st,role){
  const sum=st===PRE?`${esc(r.supportOffice)} → ${esc(r.supportedOffice)} | ${esc(r.project)} | 需求 ${r.reqCount} 人 / 应答 ${PL(r).length} 人:${PL(r).map(p=>`${esc(p.name)}(${esc(p.type)} ${esc(p.plannedStart)}~${esc(p.plannedEnd)})`).join(';')}`
   :`${esc(r.supportOffice)} → ${esc(r.supportedOffice)} | ${PL(r).map(p=>`${esc(p.name)} ${esc(p.depart)}~${esc(p.ret)}(${pDays(p)}天)`).join(';')} | 合计 ${totalDays(r)} 人天 × ${money(r.unit)} = ${money(amountOf(r))} 元`;
  $('#modalBox').innerHTML=`<h3 style="margin:0 0 6px">${st===PRE?'事前确认':'结算确认'}签字 —— ${role===SUP?'支持方':'被支持方'}负责人(${esc(office)})</h3>
-  <div class="note" style="font-size:12px">${sum}<br>请核对以上内容，签字确认后不能撤销。</div>
+  <div class="note" style="font-size:12px">${sum}<br>${r.officeShared?'此记录公开，签字不验证身份。请使用非敏感标记。':''}请核对以上内容，签字确认后不能撤销。</div>
   <label class="f">签字人姓名<input id="sgName" readonly value="${esc(mgr)}"></label>
   <div style="margin:8px 0 4px;font-size:12px;color:#666">请在下方框内手写签名(鼠标/触屏/手写笔均可)</div>
   <canvas id="pad" width="1000" height="380"></canvas>
